@@ -15,14 +15,14 @@ import logging
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.filters import CommandObject, CommandStart
+from aiogram.filters import Command, CommandObject, CommandStart
 from PIL import Image, ImageChops
 from aiogram.types import (
-    CallbackQuery, ErrorEvent, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup,
+    BotCommand, CallbackQuery, ErrorEvent, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup,
     KeyboardButton, MenuButtonWebApp, Message, ReplyKeyboardMarkup, WebAppInfo,
 )
 
-from app import access, billing, cards, db, diploma, texts
+from app import access, billing, cards, db, diploma, docs, texts
 from app.config import settings
 from app.tasks import BLOCK_TITLES
 
@@ -114,6 +114,75 @@ async def _welcome(chat_id: int) -> None:
     await bot.send_message(chat_id, "Кнопка игры всегда внизу 👇", reply_markup=_main_kb(chat_id))
 
 
+# --- политика конфиденциальности и оферта ----------------------------------
+
+def _consent_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📄 Политика конфиденциальности", callback_data="doc:privacy:0")],
+        [InlineKeyboardButton(text="📄 Публичная оферта", callback_data="doc:offer:0")],
+        [InlineKeyboardButton(text="✅ Согласен(на)", callback_data="consent")],
+    ])
+
+
+def _doc_kb(kind: str, page: int) -> InlineKeyboardMarkup:
+    """Листалка документа: ◀️ 1/2 ▶️ и «Закрыть»."""
+    total = len(docs.pages(kind))
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton(text="◀️", callback_data=f"doc:{kind}:{page - 1}"))
+    nav.append(InlineKeyboardButton(text=f"{page + 1}/{total}", callback_data="doc:noop"))
+    if page < total - 1:
+        nav.append(InlineKeyboardButton(text="▶️", callback_data=f"doc:{kind}:{page + 1}"))
+    return InlineKeyboardMarkup(inline_keyboard=[nav, [InlineKeyboardButton(text="✖️ Закрыть", callback_data="doc:close")]])
+
+
+@dp.message(Command("privacy"))
+async def cmd_privacy(message: Message) -> None:
+    await message.answer(docs.pages("privacy")[0], parse_mode="HTML", reply_markup=_doc_kb("privacy", 0))
+
+
+@dp.message(Command("offer"))
+async def cmd_offer(message: Message) -> None:
+    await message.answer(docs.pages("offer")[0], parse_mode="HTML", reply_markup=_doc_kb("offer", 0))
+
+
+@dp.callback_query(F.data == "doc:noop")
+async def cb_doc_noop(callback: CallbackQuery) -> None:
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "doc:close")
+async def cb_doc_close(callback: CallbackQuery) -> None:
+    await callback.answer()
+    try:
+        await callback.message.delete()
+    except Exception:
+        pass
+
+
+def _is_doc_message(message: Message) -> bool:
+    # на сообщении уже есть «Закрыть» — листаем его; иначе документ открыли с экрана
+    # согласия — присылаем отдельным сообщением, чтобы не потерять кнопку «Согласен(на)»
+    markup = message.reply_markup
+    return bool(markup) and any(b.callback_data == "doc:close" for row in markup.inline_keyboard for b in row)
+
+
+@dp.callback_query(F.data.regexp(r"^doc:(privacy|offer):\d+$"))
+async def cb_doc_page(callback: CallbackQuery) -> None:
+    _, kind, page_raw = callback.data.split(":")
+    pages = docs.pages(kind)
+    page = max(0, min(int(page_raw), len(pages) - 1))
+    await callback.answer()
+    kb = _doc_kb(kind, page)
+    try:
+        if _is_doc_message(callback.message):
+            await callback.message.edit_text(pages[page], parse_mode="HTML", reply_markup=kb)
+        else:
+            await callback.message.answer(pages[page], parse_mode="HTML", reply_markup=kb)
+    except Exception:
+        logger.exception("Не удалось показать страницу документа %s/%s", kind, page)
+
+
 async def _entry(chat_id: int, user_id: int) -> None:
     user = await db.ensure_user(user_id)
     if user["consent_ver"] != settings.terms_version:
@@ -122,9 +191,7 @@ async def _entry(chat_id: int, user_id: int) -> None:
             await _send_pic(chat_id, texts.PIC_GREETING, texts.GREETING)
         await bot.send_message(
             chat_id, texts.consent_text(),
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(text="✅ Согласен(на)", callback_data="consent"),
-            ]]),
+            reply_markup=_consent_kb(),
         )
         return
     await _welcome(chat_id)
@@ -297,6 +364,14 @@ async def main() -> None:
     await billing.load_subs()
     asyncio.create_task(billing.poll_loop(bot, _app))  # фоновая проверка оплат Platega
     asyncio.create_task(billing.reminder_loop(bot))   # напоминания о продлении подписки
+    try:
+        await bot.set_my_commands([
+            BotCommand(command="start", description="Начать"),
+            BotCommand(command="privacy", description="Политика конфиденциальности"),
+            BotCommand(command="offer", description="Публичная оферта"),
+        ])
+    except Exception:
+        logger.warning("Не удалось задать меню команд")
     try:
         await bot.set_my_description(description=texts.DESCRIPTION)
         await bot.set_my_short_description(short_description=texts.SHORT_DESCRIPTION)
