@@ -1,0 +1,5 @@
+aiogram>=3.13
+httpx
+cryptography
+python-dotenv
+Pillow

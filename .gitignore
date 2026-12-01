@@ -1,0 +1,7 @@
+.env
+access_private.pem
+logs/
+__pycache__/
+*.pyc
+data/
+_orig/
