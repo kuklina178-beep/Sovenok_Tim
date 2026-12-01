@@ -35,7 +35,8 @@ PIC_HELLO = "01_mascot/01_wave"
 PIC_GREETING = "01_mascot/16_backpack"
 
 BTN_OPEN = "🦉 Открыть игру"
-BTN_HELP = "🆘 Помощь"
+BTN_START = "🚀 Старт"
+BTN_HELP = "🆘 Поддержка"
 BTN_DELETE = "🗑 Удалить мои данные"
 BTN_BUY = f"💳 Подписка — {settings.price_rub} ₽ в месяц"
 

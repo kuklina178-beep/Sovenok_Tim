@@ -60,8 +60,9 @@ def _main_kb(user_id: int | None = None) -> ReplyKeyboardMarkup:
     rows = [[KeyboardButton(text=texts.BTN_OPEN, web_app=_app(user_id))]] if _app() else []
     if user_id is not None and not billing.is_paid(user_id):
         rows.append([KeyboardButton(text=texts.BTN_BUY)])
-    rows.append([KeyboardButton(text=texts.BTN_HELP), KeyboardButton(text=texts.BTN_DELETE)])
-    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+    rows.append([KeyboardButton(text=texts.BTN_START), KeyboardButton(text=texts.BTN_HELP)])
+    rows.append([KeyboardButton(text=texts.BTN_DELETE)])
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True, is_persistent=True)
 
 
 def _open_kb(user_id: int | None = None) -> InlineKeyboardMarkup | None:
@@ -131,6 +132,8 @@ async def _entry(chat_id: int, user_id: int) -> None:
 
 @dp.message(CommandStart())
 async def cmd_start(message: Message, command: CommandObject) -> None:
+    await message.answer("Совёнок Тим на связи 🦉 Кнопки «Старт» и «Поддержка» теперь всегда внизу 👇",
+                         reply_markup=_main_kb(message.from_user.id))
     if command.args and command.args.startswith("d_"):
         # игра открыла чат по ссылке t.me/<бот>?start=d_… — сразу присылаем диплом
         user = await db.ensure_user(message.from_user.id)
@@ -145,6 +148,11 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
         if user["consent_ver"] == settings.terms_version:
             await _buy(message)
             return
+    await _entry(message.chat.id, message.from_user.id)
+
+
+@dp.message(F.text == texts.BTN_START)
+async def on_start_button(message: Message) -> None:
     await _entry(message.chat.id, message.from_user.id)
 
 
