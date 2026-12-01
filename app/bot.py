@@ -18,7 +18,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import CommandObject, CommandStart
 from PIL import Image, ImageChops
 from aiogram.types import (
-    CallbackQuery, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup,
+    CallbackQuery, ErrorEvent, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup,
     KeyboardButton, MenuButtonWebApp, Message, ReplyKeyboardMarkup, WebAppInfo,
 )
 
@@ -253,6 +253,29 @@ async def on_app_data(message: Message) -> None:
 @dp.message()
 async def on_other(message: Message) -> None:
     await message.answer(f"Играть можно в игре — нажми «{texts.BTN_OPEN}» 🦉", reply_markup=_main_kb(message.from_user.id))
+
+
+@dp.error()
+async def on_error(event: ErrorEvent) -> bool:
+    """Любая необработанная ошибка: в журнал, администраторам — коротко в Telegram
+    (журнал хостинга может быть недоступен), человеку — понятное сообщение."""
+    exc = event.exception
+    logger.error("Необработанная ошибка в обработчике", exc_info=exc)
+    update = event.update
+    user_id = update.message.chat.id if update.message else (
+        update.callback_query.from_user.id if update.callback_query else None)
+    brief = f"{type(exc).__name__}: {str(exc)[:300]}"
+    for admin_id in settings.admin_ids:
+        try:
+            await bot.send_message(admin_id, f"⚠️ Ошибка бота (у пользователя {user_id}):\n{brief}")
+        except Exception:
+            pass
+    if user_id and user_id not in settings.admin_ids:
+        try:
+            await bot.send_message(user_id, "Что-то пошло не так 😔 Попробуйте ещё раз или нажмите «🆘 Помощь».")
+        except Exception:
+            pass
+    return True
 
 
 async def main() -> None:
