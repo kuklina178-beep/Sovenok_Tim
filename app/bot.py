@@ -43,10 +43,16 @@ def _app(user_id: int | None = None) -> WebAppInfo | None:
     url = settings.miniapp_url + ("&" if "?" in settings.miniapp_url else "?") + "v=" + _VERSION
     if user_id in settings.admin_ids:
         url += "&a=" + hashlib.sha256(f"tim:{user_id}".encode()).hexdigest()
-        url += "&p=" + access.token(user_id, int(time.time()) + 10 * 365 * 86400)
+        try:
+            url += "&p=" + access.token(user_id, int(time.time()) + 10 * 365 * 86400)
+        except Exception:
+            logger.exception("Не удалось подписать пропуск администратору (проверьте ACCESS_PRIVATE_KEY)")
     elif user_id is not None and billing.until(user_id):
         # пропуск со сроком подписки (игра проверяет подпись и сама закрывает доступ по сроку)
-        url += "&p=" + access.token(user_id, int(billing.until(user_id).timestamp()))
+        try:
+            url += "&p=" + access.token(user_id, int(billing.until(user_id).timestamp()))
+        except Exception:
+            logger.exception("Не удалось подписать пропуск подписчику %s (проверьте ACCESS_PRIVATE_KEY)", user_id)
     return WebAppInfo(url=url)
 
 
@@ -88,13 +94,13 @@ def _big(key: str):
 
 async def _send_pic(chat_id: int, key: str, caption: str, markup=None) -> None:
     """Картинка как сгенерирована (без карточки и полей) с подписью."""
-    pic = await asyncio.to_thread(_big, key)
     try:
+        pic = await asyncio.to_thread(_big, key)
         if pic:
             await bot.send_photo(chat_id, FSInputFile(pic), caption=caption, reply_markup=markup)
             return
-    except TelegramBadRequest:
-        pass
+    except Exception:
+        logger.exception("Не удалось отправить картинку %s — шлю текстом", key)
     await bot.send_message(chat_id, caption, reply_markup=markup)
 
 
