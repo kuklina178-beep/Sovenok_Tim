@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import timedelta, timezone
 from pathlib import Path
@@ -18,7 +19,8 @@ MSK = timezone(timedelta(hours=3))
 
 def _admin_ids() -> tuple[int, ...]:
     raw = os.getenv("ADMIN_IDS", "")
-    return tuple(int(x) for x in raw.split(",") if x.strip())
+    # берём только числа: «Id: 123456», «@userinfobot 123456», «123456, 789» — всё сойдёт
+    return tuple(int(x) for x in re.findall(r"-?\d+", raw))
 
 
 @dataclass(frozen=True)
